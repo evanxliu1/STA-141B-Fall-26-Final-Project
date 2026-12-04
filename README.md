@@ -50,3 +50,19 @@ The scraped and cleaned files are already saved in `data/clean/`, so you can run
 - `data/uc_sat.sqlite`: tables `uc_schools`, `uc_admissions`, `cde_schools`, `crosswalk`, and the joined `panel` view.
 - `output/tables/`: descriptive quartile trends, continuous and quartile DiD estimates, event study coefficients, trend-adjusted DiD, admissions pipeline stats, and `crosswalk_review.csv`.
 - `output/figures/`: quartile trend lines (`fig1_index_by_quartile.png`), event study plot (`fig2_event_study.png`), and school poverty vs applicant change scatter plot (`fig3_scatter.png`).
+
+# Initial analysis/results
+
+935 public high schools, grouped by 2019–20 free/reduced-price meal rates. Fall 2021 is the first class admitted without SAT/ACT scores. The pandemic starts the same year, so these gaps mix the testing change with COVID.
+
+With 2017–20 set to 100, the least-poor quartile jumped to 113 in 2021 and the poorest stayed at 100 (Figure 1). By 2025 the scores were 112 and 106. Annual applicants rose 14% versus 5%. Poorer schools had been catching up before 2021; Figure 2 shows that catch-up stopping. Figure 3 is the same gap school by school, with a lot of scatter.
+
+![Applicants, admits, and enrollees by poverty quartile](output/figures/fig1_index_by_quartile.png)
+
+![Event study by year](output/figures/fig2_event_study.png)
+
+![Change in applicants vs. school poverty](output/figures/fig3_scatter.png)
+
+The poorest quartile went from 58% to 73%. The least-poor quartile went from 68% to 70%. Admit counts rose faster at poorer schools too (31% vs. 17%).
+
+Yield fell from 48% to 40% in the poorest quartile and from 53% to 49% in the least poor.

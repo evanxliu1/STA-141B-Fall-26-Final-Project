@@ -1,5 +1,6 @@
 """Analyze whether dropping the SAT changed UC applications, admissions, and enrollment."""
 
+# import libraries
 import sqlite3
 from pathlib import Path
 
@@ -16,6 +17,7 @@ DB_PATH = PROJECT_DIR / "data" / "uc_sat.sqlite"
 TABLES_DIR = PROJECT_DIR / "output" / "tables"
 FIGURES_DIR = PROJECT_DIR / "output" / "figures"
 
+# constants
 START_YEAR = 2013
 END_YEAR = 2025
 POLICY_YEAR = 2021
@@ -42,6 +44,7 @@ def load_panel():
         con.close()
 
     # Keep schools with steady coverage and at least 5 pre-policy applicants per year.
+    # AI helped me understand the importance of keeping schools with steady coverage (code is written by me)
     years_observed = df.groupby("cds")["fall_term"].nunique()
     pre_avg_apps = df[df["fall_term"] < POLICY_YEAR].groupby("cds")["applicants"].mean()
     valid_schools = years_observed[years_observed >= 10].index.intersection(
@@ -183,7 +186,7 @@ def run_event_study(panel_df):
     pd.concat(results).to_csv(TABLES_DIR / "event_study.csv")
     return results
 
-
+# AI helped me understand and write the placebo test
 def run_robustness(panel_df):
     """Run a fake-2017 placebo test and a trend-adjusted DiD specification."""
     term_index = panel_df.index.get_level_values("fall_term")
@@ -216,7 +219,7 @@ def run_robustness(panel_df):
     print("\nTrend-adjusted DiD (level break after 2021 controlling for pre-trend):")
     print(trend_table.round(4))
 
-
+# full pipline
 def run_pipeline(df):
     """Compare annual applicants, admit rate, and yield before vs after 2021 by quartile."""
     recent = df[df["fall_term"] >= 2017].copy()
@@ -241,7 +244,7 @@ def run_pipeline(df):
 
 
 def make_figures(df, totals, event_results):
-    """Generate the three summary figures for the project."""
+    """Generate Figures."""
     # Figure 1: Indexed applicants, admits, and enrollees by poverty quartile.
     fig, axes = plt.subplots(1, 3, figsize=(15, 4.5), sharey=True)
     for ax, metric in zip(axes, ("applicants", "admits", "enrollees")):
