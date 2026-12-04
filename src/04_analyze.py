@@ -72,3 +72,38 @@ def run_fe_ols(panel_df, outcome, regressors):
         time_effects=True,
     )
     return model.fit(cov_type="clustered", cluster_entity=True)
+
+
+def run_descriptives(df):
+    """Compute indexed trends and applicant shares by school poverty quartile."""
+    metrics = ["applicants", "admits", "enrollees"]
+    totals = (
+        df.groupby(["fall_term", "quartile"], observed=True)[metrics]
+        .sum()
+        .reset_index()
+    )
+
+    baseline = (
+        totals[totals["fall_term"].between(2017, 2020)]
+        .groupby("quartile", observed=True)[metrics]
+        .mean()
+    )
+
+    for col in metrics:
+        base_map = baseline[col].to_dict()
+        totals[f"{col}_idx"] = 100.0 * totals[col] / totals["quartile"].map(base_map).astype(float)
+
+    index_table = totals.pivot(
+        index="fall_term", columns="quartile", values="applicants_idx"
+    ).round(1)
+    counts_table = totals.pivot(index="fall_term", columns="quartile", values="applicants")
+    share_table = (100.0 * counts_table.div(counts_table.sum(axis=1), axis=0)).round(1)
+
+    index_table.to_csv(TABLES_DIR / "applicants_index_by_quartile.csv")
+    share_table.to_csv(TABLES_DIR / "applicant_share_by_quartile.csv")
+
+    print("\nApplicants indexed to 2017-2020 average = 100:")
+    print(index_table)
+    print("\nShare of all UC applicants by poverty quartile (%):")
+    print(share_table)
+    return totals
