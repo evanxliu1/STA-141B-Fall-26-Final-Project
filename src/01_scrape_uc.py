@@ -97,3 +97,62 @@ def scrape_uc_years(start_year, end_year, headless=True):
         driver.quit()
 
     return pd.concat(yearly_tables, ignore_index=True)
+
+
+def tidy_uc_data(raw_df):
+    """Split long Tableau rows into a school lookup table and a school-year admissions table."""
+    df = raw_df.copy()
+    df["value"] = pd.to_numeric(df["value"].astype(str).str.replace(",", "", regex=False), errors="coerce")
+
+    schools = (
+        df[["uc_key", "school", "city", "county"]]
+        .drop_duplicates(subset="uc_key")
+        .reset_index(drop=True)
+    )
+    schools.insert(0, "uc_id", range(len(schools)))
+    schools.insert(1, "atp_code", schools["uc_key"].str.extract(r"(\d+)$", expand=False))
+    key_to_id = dict(zip(schools["uc_key"], schools["uc_id"]))
+
+    def summarize(eth_prefix, measure_code, out_name):
+        mask = df["ethnicity"].str.startswith(eth_prefix, na=False) & (df["measure"] == measure_code)
+        return df.loc[mask].groupby(["fall_term", "uc_key"])["value"].sum().rename(out_name)
+
+    parts = [
+        summarize("All", "App", "applicants"),
+        summarize("All", "Adm", "admits"),
+        summarize("All", "Enr", "enrollees"),
+        summarize("Hispanic", "App", "hispanic_applicants"),
+        summarize("African", "App", "black_applicants"),
+    ]
+    admissions = pd.concat(parts, axis=1).reset_index()
+    admissions.insert(1, "uc_id", admissions["uc_key"].map(key_to_id))
+    admissions = admissions.drop(columns="uc_key").sort_values(["fall_term", "uc_id"]).reset_index(drop=True)
+
+    count_cols = ["applicants", "admits", "enrollees", "hispanic_applicants", "black_applicants"]
+    for col in count_cols:
+        admissions[col] = admissions[col].round().astype("Int64")
+
+    return schools.drop(columns="uc_key"), admissions
+
+
+def main():
+    parser = argparse.ArgumentParser(description="Scrape UC admissions by source high school.")
+    parser.add_argument("--start", type=int, default=2013, help="First fall term to pull")
+    parser.add_argument("--end", type=int, default=2025, help="Last fall term to pull")
+    parser.add_argument("--show-browser", action="store_true", help="Run Chrome with a visible window")
+    args = parser.parse_args()
+
+    RAW_DIR.mkdir(parents=True, exist_ok=True)
+    CLEAN_DIR.mkdir(parents=True, exist_ok=True)
+
+    raw_df = scrape_uc_years(args.start, args.end, headless=not args.show_browser)
+    raw_df.to_csv(RAW_DIR / "uc_source_school_raw.csv", index=False)
+
+    schools, admissions = tidy_uc_data(raw_df)
+    schools.to_csv(CLEAN_DIR / "uc_schools.csv", index=False)
+    admissions.to_csv(CLEAN_DIR / "uc_admissions.csv", index=False)
+    print(f"Saved {len(schools):,} schools and {len(admissions):,} school-year rows to {CLEAN_DIR}")
+
+
+if __name__ == "__main__":
+    main()
