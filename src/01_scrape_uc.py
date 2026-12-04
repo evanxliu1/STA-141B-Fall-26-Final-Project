@@ -1,5 +1,6 @@
 """Scrape UC freshman admissions by California high school from the Tableau dashboard."""
 
+# import libraries
 import argparse
 import json
 import time
@@ -12,6 +13,7 @@ from selenium.webdriver.common.by import By
 from selenium.webdriver.support import expected_conditions as EC
 from selenium.webdriver.support.ui import WebDriverWait
 
+# data sources URLs
 UC_URL = "https://www.universityofcalifornia.edu/about-us/information-center/admissions-source-school"
 SHEET_NAME = "FR Eth by Yr"
 
@@ -31,6 +33,7 @@ COLUMN_MAP = {
 }
 
 # JavaScript run inside the page to filter by fall term and pull summary data.
+# AI helped me improve this section below (not super familiar with javascript)
 FETCH_YEAR_JS = """
 const [sheetName, year, callback] = arguments;
 (async () => {

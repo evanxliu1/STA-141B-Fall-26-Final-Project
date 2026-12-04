@@ -15,6 +15,7 @@ TABLES_DIR = PROJECT_DIR / "output" / "tables"
 MIN_MATCH_SCORE = 90
 
 # Common words and short forms that differ between UC and CDE school names.
+# Had AI help me find the commons words and short forms that differ.
 GENERIC_WORDS = re.compile(
     r"\b(HIGH|SCHOOL|SCHOOLS|SENIOR|SR|JR|JUNIOR|SECONDARY|THE|OF|AND|ACADEMY|HS|CAMPUS)\b"
 )
@@ -40,7 +41,7 @@ SHORT_FORMS = [
 
 def normalize_school_name(name):
     """Standardize a school name so UC and CDE strings compare cleanly."""
-    text = str(name).upper().replace("&", " AND ").replace("STREET", "ST")
+    text = str(name).upper().replace("&", " ").replace("STREET", "ST")
     for full, short in SHORT_FORMS:
         text = re.sub(rf"\b{full}\b", short, text)
     text = re.sub(r"[^A-Z0-9 ]", " ", text)
@@ -52,16 +53,13 @@ def load_clean_data():
     """Load the clean UC and CDE tables and filter CDE to traditional public high schools."""
     uc_schools = pd.read_csv(CLEAN_DIR / "uc_schools.csv", dtype=str)
     uc_admissions = pd.read_csv(CLEAN_DIR / "uc_admissions.csv")
-    cde = pd.read_csv(CLEAN_DIR / "frpm1920.csv", dtype=str)
+    cde = pd.read_csv(
+        CLEAN_DIR / "frpm1920.csv",
+        dtype={"county_code": str, "district_code": str, "school_code": str},
+    )
 
     # County, district, and school codes joined into one CDS id.
-    cde["cds"] = (
-        cde["county_code"].str.zfill(2)
-        + cde["district_code"].str.zfill(5)
-        + cde["school_code"].str.zfill(7)
-    )
-    cde["enrollment"] = pd.to_numeric(cde["enrollment"], errors="coerce")
-    cde["frpm_pct"] = pd.to_numeric(cde["frpm_pct"], errors="coerce")
+    cde["cds"] = cde["county_code"] + cde["district_code"] + cde["school_code"]
 
     # Keep comprehensive traditional high schools with at least 100 students.
     is_high_school = cde["school_type"].str.contains("High Schools", na=False)
@@ -101,6 +99,7 @@ def match_schools(uc_schools, cde):
             method = "token_sort"
 
             # UC often truncates long school names around 30 chars, so allow a strict prefix fallback.
+            # AI helped me improve this section below (had difficulty with the truncation logic)
             if score < MIN_MATCH_SCORE and len(str(row["school"])) >= 28 and len(uc_key) >= 8:
                 partial = process.extractOne(uc_key, choice_map, scorer=fuzz.partial_ratio)
                 if partial is not None and partial[1] >= 95:
@@ -176,7 +175,6 @@ def build_database(uc_schools, uc_admissions, cde, crosswalk):
         GROUP BY a.fall_term, x.cds;
         """
     )
-    con.commit()
     return con
 
 

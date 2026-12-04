@@ -32,7 +32,7 @@ HEADER_PREFIXES = {
 
 
 def download_frpm(year_code):
-    """Fetch the CDE Excel workbook for a school year unless it already exists locally."""
+    """Fetch the CDE Excel workbook for a school year."""
     out_path = RAW_DIR / f"frpm{year_code}.xlsx"
     # Use the saved file when it is already there.
     if out_path.exists():
@@ -79,21 +79,19 @@ def clean_frpm(xlsx_path):
     df.columns = [" ".join(str(col).split()) for col in df.columns]
 
     rename_map = {}
-    selected = []
     for prefix, clean_name in HEADER_PREFIXES.items():
         for col in df.columns:
             if col.startswith(prefix):
                 rename_map[col] = clean_name
-                selected.append(clean_name)
                 break
 
-    df = df.rename(columns=rename_map)[selected]
+    df = df.rename(columns=rename_map)[list(rename_map.values())]
     # High schools are the rows that go through grade 12.
     df = df[df["school_code"].notna() & (df["high_grade"] == "12")].copy()
 
     df["enrollment"] = pd.to_numeric(df["enrollment"], errors="coerce")
     df["frpm_pct"] = pd.to_numeric(df["frpm_pct"], errors="coerce")
-    # Pad the pieces so a CDS code stays 14 digits.
+    # Pad so CDS code is 14 digits.
     df["county_code"] = df["county_code"].str.zfill(2)
     df["district_code"] = df["district_code"].str.zfill(5)
     df["school_code"] = df["school_code"].str.zfill(7)
