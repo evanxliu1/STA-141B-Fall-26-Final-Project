@@ -231,3 +231,122 @@ def run_pipeline(df):
     summary.to_csv(TABLES_DIR / "pipeline_by_quartile.csv")
     print("\nAdmissions pipeline by poverty quartile (annual averages):")
     print(summary)
+
+
+def make_figures(df, totals, event_results):
+    """Generate the three summary figures for the project."""
+    # Figure 1: Indexed applicants, admits, and enrollees by poverty quartile.
+    fig, axes = plt.subplots(1, 3, figsize=(15, 4.5), sharey=True)
+    for ax, metric in zip(axes, ("applicants", "admits", "enrollees")):
+        for label, group in totals.groupby("quartile", observed=True):
+            ax.plot(
+                group["fall_term"],
+                group[f"{metric}_idx"],
+                marker="o",
+                markersize=3,
+                color=QUARTILE_COLORS[label],
+                label=label,
+            )
+        ax.axvline(POLICY_YEAR - 0.5, color="black", linestyle="--", linewidth=1)
+        ax.axhline(100, color="gray", linewidth=0.6)
+        ax.set_title(metric.capitalize())
+        ax.set_xlabel("Fall entering term")
+
+    axes[0].set_ylabel("Index (2017-20 average = 100)")
+    axes[0].legend(title="School poverty quartile", fontsize=8)
+    fig.suptitle(
+        "UC applicants, admits, and enrollees from CA public high schools by poverty\n"
+        "(dashed line: SAT/ACT no longer considered starting fall 2021)"
+    )
+    fig.tight_layout()
+    fig.savefig(FIGURES_DIR / "fig1_index_by_quartile.png", dpi=150)
+    plt.close(fig)
+
+    # Figure 2: Event study estimates with 95% confidence intervals.
+    fig, ax = plt.subplots(figsize=(8, 4.5))
+    series_spec = [
+        ("log_applicants", "Applicants", "#c0392b", -0.15),
+        ("log_admits", "Admits", "#2b6cb0", 0.0),
+        ("log_enrollees", "Enrollees", "#2f855a", 0.15),
+    ]
+    for outcome, label, color, offset in series_spec:
+        ev = event_results[outcome]
+        yerr_lo = (ev["coef"] - ev["lo"]) * 100.0
+        yerr_hi = (ev["hi"] - ev["coef"]) * 100.0
+        ax.errorbar(
+            ev["year"] + offset,
+            ev["coef"] * 100.0,
+            yerr=[yerr_lo, yerr_hi],
+            fmt="o",
+            markersize=4,
+            capsize=2,
+            color=color,
+            label=label,
+        )
+
+    ax.axhline(0, color="gray", linewidth=0.8)
+    ax.axvline(POLICY_YEAR - 0.5, color="black", linestyle="--", linewidth=1)
+    ax.set_xlabel(f"Fall entering term ({POLICY_YEAR - 1} = reference)")
+    ax.set_ylabel("% difference per +10 pp school poverty")
+    ax.set_title("Event study: relative change for higher-poverty schools after 2021")
+    ax.legend()
+    fig.tight_layout()
+    fig.savefig(FIGURES_DIR / "fig2_event_study.png", dpi=150)
+    plt.close(fig)
+
+    # Figure 3: School-level scatter of poverty rate vs percent change in applicants.
+    pre_apps = (
+        df[df["fall_term"].between(2017, POLICY_YEAR - 1)]
+        .groupby("cds")["applicants"]
+        .mean()
+    )
+    post_apps = df[df["fall_term"] >= POLICY_YEAR].groupby("cds")["applicants"].mean()
+    frpm = df.groupby("cds")["frpm_pct"].first()
+
+    school_chg = pd.DataFrame({"frpm": frpm, "pre": pre_apps, "post": post_apps}).dropna()
+    school_chg["pct_change"] = (100.0 * (school_chg["post"] / school_chg["pre"] - 1.0)).clip(-100, 300)
+
+    slope, intercept = np.polyfit(school_chg["frpm"] * 100.0, school_chg["pct_change"], 1)
+    x_grid = np.linspace(0, 100, 50)
+
+    fig, ax = plt.subplots(figsize=(7, 5))
+    ax.scatter(
+        school_chg["frpm"] * 100.0,
+        school_chg["pct_change"],
+        s=8,
+        alpha=0.35,
+        color="#555555",
+    )
+    ax.plot(x_grid, slope * x_grid + intercept, color="#c0392b", linewidth=2)
+    ax.axhline(0, color="gray", linewidth=0.6)
+    ax.set_xlabel("School poverty: % eligible for free/reduced-price meals (2019-20)")
+    ax.set_ylabel("% change in UC applicants\n(2021-25 avg vs 2017-20 avg)")
+    ax.set_title(f"Change in UC applicants by school poverty ({len(school_chg)} schools)")
+    fig.tight_layout()
+    fig.savefig(FIGURES_DIR / "fig3_scatter.png", dpi=150)
+    plt.close(fig)
+
+
+def main():
+    TABLES_DIR.mkdir(parents=True, exist_ok=True)
+    FIGURES_DIR.mkdir(parents=True, exist_ok=True)
+
+    df = load_panel()
+    print(f"Schools in analysis: {df['cds'].nunique():,} | school-years: {len(df):,}")
+    print(df.groupby("quartile", observed=True)["frpm_pct"].agg(["min", "max", "mean"]).round(2))
+
+    totals = run_descriptives(df)
+    panel_df = df.set_index(["cds", "fall_term"])
+
+    run_did(panel_df)
+    event_results = run_event_study(panel_df)
+    run_robustness(panel_df)
+    run_pipeline(df)
+    make_figures(df, totals, event_results)
+
+    print(f"\nSaved tables to {TABLES_DIR}")
+    print(f"Saved figures to {FIGURES_DIR}")
+
+
+if __name__ == "__main__":
+    main()
