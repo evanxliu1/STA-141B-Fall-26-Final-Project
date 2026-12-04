@@ -209,3 +209,25 @@ def run_robustness(panel_df):
     trend_table.to_csv(TABLES_DIR / "did_trend_adjusted.csv")
     print("\nTrend-adjusted DiD (level break after 2021 controlling for pre-trend):")
     print(trend_table.round(4))
+
+
+def run_pipeline(df):
+    """Compare annual applicants, admit rate, and yield before vs after 2021 by quartile."""
+    recent = df[df["fall_term"] >= 2017].copy()
+    recent["period"] = np.where(recent["fall_term"] >= POLICY_YEAR, "2021-25", "2017-20")
+
+    metrics = ["applicants", "admits", "enrollees"]
+    summary = recent.groupby(["quartile", "period"], observed=True)[metrics].sum()
+
+    period_years = np.where(
+        summary.index.get_level_values("period") == "2021-25",
+        END_YEAR - POLICY_YEAR + 1,
+        POLICY_YEAR - 2017,
+    )
+    summary = summary.div(period_years, axis=0).round(0)
+    summary["admit_rate_%"] = (100.0 * summary["admits"] / summary["applicants"]).round(1)
+    summary["yield_%"] = (100.0 * summary["enrollees"] / summary["admits"]).round(1)
+
+    summary.to_csv(TABLES_DIR / "pipeline_by_quartile.csv")
+    print("\nAdmissions pipeline by poverty quartile (annual averages):")
+    print(summary)
