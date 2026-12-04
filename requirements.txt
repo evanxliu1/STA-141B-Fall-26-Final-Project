@@ -1,0 +1,8 @@
+pandas>=2.1
+numpy>=1.26
+matplotlib>=3.8
+openpyxl>=3.1
+requests>=2.31
+selenium>=4.15
+rapidfuzz>=3.5
+linearmodels>=6.0
