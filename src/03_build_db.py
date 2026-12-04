@@ -54,6 +54,7 @@ def load_clean_data():
     uc_admissions = pd.read_csv(CLEAN_DIR / "uc_admissions.csv")
     cde = pd.read_csv(CLEAN_DIR / "frpm1920.csv", dtype=str)
 
+    # County, district, and school codes joined into one CDS id.
     cde["cds"] = (
         cde["county_code"].str.zfill(2)
         + cde["district_code"].str.zfill(5)
@@ -82,6 +83,7 @@ def match_schools(uc_schools, cde):
     cde_df["county_key"] = cde_df["county"].str.upper().str.strip()
 
     matched_rows = []
+    # Compare each UC school only with CDE schools in the same county.
     for county, uc_group in uc.groupby("county_key"):
         candidates = cde_df[cde_df["county_key"] == county]
         if candidates.empty:
@@ -120,6 +122,7 @@ def match_schools(uc_schools, cde):
             )
 
     crosswalk = pd.DataFrame(matched_rows)
+    # Keep matches that score at least 90.
     crosswalk = crosswalk[crosswalk["score"] >= MIN_MATCH_SCORE].copy()
 
     # If multiple UC records map to one CDE school, keep the top score and drop exact ties.
@@ -196,6 +199,7 @@ def main():
     print(crosswalk["method"].value_counts().to_string())
 
     TABLES_DIR.mkdir(parents=True, exist_ok=True)
+    # Lowest 50 scores, for a quick look at weak matches.
     review = crosswalk.nsmallest(50, "score")
     review.to_csv(TABLES_DIR / "crosswalk_review.csv", index=False)
     print(f"Saved database to {DB_PATH}")

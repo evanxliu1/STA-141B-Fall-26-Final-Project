@@ -34,6 +34,7 @@ HEADER_PREFIXES = {
 def download_frpm(year_code):
     """Fetch the CDE Excel workbook for a school year unless it already exists locally."""
     out_path = RAW_DIR / f"frpm{year_code}.xlsx"
+    # Use the saved file when it is already there.
     if out_path.exists():
         print(f"Found local copy: {out_path.name}")
         return out_path
@@ -87,10 +88,12 @@ def clean_frpm(xlsx_path):
                 break
 
     df = df.rename(columns=rename_map)[selected]
+    # High schools are the rows that go through grade 12.
     df = df[df["school_code"].notna() & (df["high_grade"] == "12")].copy()
 
     df["enrollment"] = pd.to_numeric(df["enrollment"], errors="coerce")
     df["frpm_pct"] = pd.to_numeric(df["frpm_pct"], errors="coerce")
+    # Pad the pieces so a CDS code stays 14 digits.
     df["county_code"] = df["county_code"].str.zfill(2)
     df["district_code"] = df["district_code"].str.zfill(5)
     df["school_code"] = df["school_code"].str.zfill(7)

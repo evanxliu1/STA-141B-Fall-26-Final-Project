@@ -49,9 +49,11 @@ def load_panel():
     )
     df = df[df["cds"].isin(valid_schools)].copy()
 
+    # post is 1 from fall 2021 on. frpm10 is poverty in 10-point steps.
     df["post"] = (df["fall_term"] >= POLICY_YEAR).astype(int)
     df["frpm10"] = df["frpm_pct"] * 10.0
 
+    # Four poverty groups with about the same number of schools.
     school_poverty = df.groupby("cds")["frpm_pct"].transform("first")
     df["quartile"] = pd.qcut(school_poverty, 4, labels=QUARTILE_LABELS)
 
@@ -83,6 +85,7 @@ def run_descriptives(df):
         .reset_index()
     )
 
+    # 2017-2020 average is the baseline, set to 100.
     baseline = (
         totals[totals["fall_term"].between(2017, 2020)]
         .groupby("quartile", observed=True)[metrics]
@@ -111,6 +114,7 @@ def run_descriptives(df):
 
 def run_did(panel_df):
     """Estimate continuous and quartile difference-in-differences models."""
+    # Change after 2021 for each extra 10 points of school poverty.
     panel_df["post_x_frpm10"] = panel_df["post"] * panel_df["frpm10"]
 
     outcomes = ["log_applicants", "log_admits", "log_enrollees", "admit_rate"]
@@ -129,6 +133,7 @@ def run_did(panel_df):
     print("\nDiD estimate (change after 2021 per +10 pp school poverty):")
     print(did_table.round(4))
 
+    # Q2, Q3, and Q4 after 2021, compared with Q1.
     quartile_cols = []
     for label in QUARTILE_LABELS[1:]:
         col_name = f"post_x_{label[:2]}"
@@ -146,6 +151,7 @@ def run_did(panel_df):
 
 def run_event_study(panel_df):
     """Estimate year-by-year poverty interactions using 2020 as the reference year."""
+    # Leave out 2020 so every other year is compared with it.
     ref_year = POLICY_YEAR - 1
     event_years = [yr for yr in range(START_YEAR, END_YEAR + 1) if yr != ref_year]
     term_index = panel_df.index.get_level_values("fall_term")
@@ -214,6 +220,7 @@ def run_robustness(panel_df):
 def run_pipeline(df):
     """Compare annual applicants, admit rate, and yield before vs after 2021 by quartile."""
     recent = df[df["fall_term"] >= 2017].copy()
+    # Split the recent years into before and after the policy.
     recent["period"] = np.where(recent["fall_term"] >= POLICY_YEAR, "2021-25", "2017-20")
 
     metrics = ["applicants", "admits", "enrollees"]

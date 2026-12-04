@@ -102,6 +102,7 @@ def scrape_uc_years(start_year, end_year, headless=True):
 def tidy_uc_data(raw_df):
     """Split long Tableau rows into a school lookup table and a school-year admissions table."""
     df = raw_df.copy()
+    # Tableau sends counts as text, sometimes with commas.
     df["value"] = pd.to_numeric(df["value"].astype(str).str.replace(",", "", regex=False), errors="coerce")
 
     schools = (
@@ -110,9 +111,11 @@ def tidy_uc_data(raw_df):
         .reset_index(drop=True)
     )
     schools.insert(0, "uc_id", range(len(schools)))
+    # ATP code is the number at the end of the UC school key.
     schools.insert(1, "atp_code", schools["uc_key"].str.extract(r"(\d+)$", expand=False))
     key_to_id = dict(zip(schools["uc_key"], schools["uc_id"]))
 
+    # One row per year and school for each count we keep.
     def summarize(eth_prefix, measure_code, out_name):
         mask = df["ethnicity"].str.startswith(eth_prefix, na=False) & (df["measure"] == measure_code)
         return df.loc[mask].groupby(["fall_term", "uc_key"])["value"].sum().rename(out_name)
