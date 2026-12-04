@@ -127,3 +127,79 @@ def match_schools(uc_schools, cde):
     crosswalk = crosswalk[crosswalk["score"] == best_per_cds]
     crosswalk = crosswalk[~crosswalk["cds"].duplicated(keep=False)].copy()
     return crosswalk.reset_index(drop=True)
+
+
+def build_database(uc_schools, uc_admissions, cde, crosswalk):
+    """Write all tables, indexes, and the joined panel view into SQLite."""
+    DB_PATH.parent.mkdir(parents=True, exist_ok=True)
+    con = sqlite3.connect(DB_PATH)
+
+    uc_tbl = uc_schools.copy()
+    adm_tbl = uc_admissions.copy()
+    xw_tbl = crosswalk.copy()
+    uc_tbl["uc_id"] = uc_tbl["uc_id"].astype(int)
+    adm_tbl["uc_id"] = adm_tbl["uc_id"].astype(int)
+    xw_tbl["uc_id"] = xw_tbl["uc_id"].astype(int)
+
+    uc_tbl.to_sql("uc_schools", con, if_exists="replace", index=False)
+    adm_tbl.to_sql("uc_admissions", con, if_exists="replace", index=False)
+    cde.to_sql("cde_schools", con, if_exists="replace", index=False)
+    xw_tbl.to_sql("crosswalk", con, if_exists="replace", index=False)
+
+    con.executescript(
+        """
+        CREATE INDEX IF NOT EXISTS idx_uc_adm ON uc_admissions(uc_id, fall_term);
+        CREATE INDEX IF NOT EXISTS idx_xw_uc ON crosswalk(uc_id);
+        CREATE INDEX IF NOT EXISTS idx_cde_cds ON cde_schools(cds);
+
+        DROP VIEW IF EXISTS panel;
+        CREATE VIEW panel AS
+        SELECT
+            a.fall_term,
+            x.cds,
+            s.school,
+            s.county,
+            s.charter,
+            s.enrollment,
+            s.frpm_pct,
+            SUM(a.applicants) AS applicants,
+            SUM(a.admits) AS admits,
+            SUM(a.enrollees) AS enrollees,
+            SUM(a.hispanic_applicants) AS hispanic_applicants,
+            SUM(a.black_applicants) AS black_applicants
+        FROM uc_admissions a
+        JOIN crosswalk x ON x.uc_id = a.uc_id
+        JOIN cde_schools s ON s.cds = x.cds
+        GROUP BY a.fall_term, x.cds;
+        """
+    )
+    con.commit()
+    return con
+
+
+def main():
+    uc_schools, uc_admissions, cde = load_clean_data()
+    crosswalk = match_schools(uc_schools, cde)
+    con = build_database(uc_schools, uc_admissions, cde, crosswalk)
+
+    try:
+        total_apps = uc_admissions["applicants"].sum()
+        linked_apps = pd.read_sql("SELECT SUM(applicants) AS total FROM panel", con)["total"].iloc[0]
+    finally:
+        con.close()
+
+    print(
+        f"UC schools: {len(uc_schools):,} | CDE high schools: {len(cde):,} | "
+        f"Matched: {len(crosswalk):,}"
+    )
+    print(f"Share of UC applicants linked to CDE: {linked_apps / total_apps:.1%}")
+    print(crosswalk["method"].value_counts().to_string())
+
+    TABLES_DIR.mkdir(parents=True, exist_ok=True)
+    review = crosswalk.nsmallest(50, "score")
+    review.to_csv(TABLES_DIR / "crosswalk_review.csv", index=False)
+    print(f"Saved database to {DB_PATH}")
+
+
+if __name__ == "__main__":
+    main()
