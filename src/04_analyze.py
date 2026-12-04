@@ -142,3 +142,37 @@ def run_did(panel_df):
     q_table.to_csv(TABLES_DIR / "did_quartiles_log_applicants.csv")
     print("\nQuartile DiD for log(applicants) relative to Q1:")
     print(q_table.round(4))
+
+
+def run_event_study(panel_df):
+    """Estimate year-by-year poverty interactions using 2020 as the reference year."""
+    ref_year = POLICY_YEAR - 1
+    event_years = [yr for yr in range(START_YEAR, END_YEAR + 1) if yr != ref_year]
+    term_index = panel_df.index.get_level_values("fall_term")
+
+    year_cols = []
+    for yr in event_years:
+        col = f"y{yr}"
+        panel_df[col] = (term_index == yr).astype(float) * panel_df["frpm10"]
+        year_cols.append(col)
+
+    pre_formula = ", ".join(f"y{yr} = 0" for yr in event_years if yr < ref_year)
+    results = {}
+
+    for outcome in ("log_applicants", "log_admits", "log_enrollees"):
+        fit = run_fe_ols(panel_df, outcome, year_cols)
+        coefs = fit.params.values
+        ses = fit.std_errors.values
+        results[outcome] = pd.DataFrame(
+            {
+                "year": event_years,
+                "coef": coefs,
+                "lo": coefs - 1.96 * ses,
+                "hi": coefs + 1.96 * ses,
+            }
+        )
+        pre_test = fit.wald_test(formula=pre_formula)
+        print(f"\nEvent study {outcome}: joint pre-trend p = {pre_test.pval:.3f}")
+
+    pd.concat(results).to_csv(TABLES_DIR / "event_study.csv")
+    return results
