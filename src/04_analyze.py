@@ -107,3 +107,38 @@ def run_descriptives(df):
     print("\nShare of all UC applicants by poverty quartile (%):")
     print(share_table)
     return totals
+
+
+def run_did(panel_df):
+    """Estimate continuous and quartile difference-in-differences models."""
+    panel_df["post_x_frpm10"] = panel_df["post"] * panel_df["frpm10"]
+
+    outcomes = ["log_applicants", "log_admits", "log_enrollees", "admit_rate"]
+    results = {}
+    for outcome in outcomes:
+        fit = run_fe_ols(panel_df, outcome, ["post_x_frpm10"])
+        results[outcome] = {
+            "coef_per_10pp_poverty": fit.params.iloc[0],
+            "se": fit.std_errors.iloc[0],
+            "p": fit.pvalues.iloc[0],
+            "n": int(fit.nobs),
+        }
+
+    did_table = pd.DataFrame(results).T
+    did_table.to_csv(TABLES_DIR / "did_results.csv")
+    print("\nDiD estimate (change after 2021 per +10 pp school poverty):")
+    print(did_table.round(4))
+
+    quartile_cols = []
+    for label in QUARTILE_LABELS[1:]:
+        col_name = f"post_x_{label[:2]}"
+        panel_df[col_name] = panel_df["post"] * (panel_df["quartile"] == label).astype(int)
+        quartile_cols.append(col_name)
+
+    q_fit = run_fe_ols(panel_df, "log_applicants", quartile_cols)
+    q_table = pd.DataFrame(
+        {"coef": q_fit.params, "se": q_fit.std_errors, "p": q_fit.pvalues}
+    )
+    q_table.to_csv(TABLES_DIR / "did_quartiles_log_applicants.csv")
+    print("\nQuartile DiD for log(applicants) relative to Q1:")
+    print(q_table.round(4))
