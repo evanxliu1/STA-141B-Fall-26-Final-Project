@@ -69,3 +69,61 @@ def load_clean_data():
     cde = cde[is_high_school & is_traditional & is_large_enough].copy().reset_index(drop=True)
 
     return uc_schools, uc_admissions, cde
+
+
+def match_schools(uc_schools, cde):
+    """Fuzzy-match UC school records to CDE schools within the same county."""
+    uc = uc_schools.copy()
+    cde_df = cde.copy()
+
+    uc["norm_name"] = uc["school"].map(normalize_school_name)
+    cde_df["norm_name"] = cde_df["school"].map(normalize_school_name)
+    uc["county_key"] = uc["county"].str.upper().str.strip()
+    cde_df["county_key"] = cde_df["county"].str.upper().str.strip()
+
+    matched_rows = []
+    for county, uc_group in uc.groupby("county_key"):
+        candidates = cde_df[cde_df["county_key"] == county]
+        if candidates.empty:
+            continue
+
+        choice_map = dict(zip(candidates.index, candidates["norm_name"]))
+
+        for _, row in uc_group.iterrows():
+            uc_key = row["norm_name"]
+            best = process.extractOne(uc_key, choice_map, scorer=fuzz.token_sort_ratio)
+            if best is None:
+                continue
+
+            _, score, cde_idx = best
+            method = "token_sort"
+
+            # UC often truncates long school names around 30 chars, so allow a strict prefix fallback.
+            if score < MIN_MATCH_SCORE and len(str(row["school"])) >= 28 and len(uc_key) >= 8:
+                partial = process.extractOne(uc_key, choice_map, scorer=fuzz.partial_ratio)
+                if partial is not None and partial[1] >= 95:
+                    cand_key = candidates.at[partial[2], "norm_name"]
+                    if len(cand_key) >= len(uc_key) - 2 and cand_key.split()[:2] == uc_key.split()[:2]:
+                        _, score, cde_idx = partial
+                        method = "prefix"
+
+            matched_rows.append(
+                {
+                    "uc_id": row["uc_id"],
+                    "cds": candidates.at[cde_idx, "cds"],
+                    "score": score,
+                    "method": method,
+                    "uc_name": row["school"],
+                    "cde_name": candidates.at[cde_idx, "school"],
+                    "county": county,
+                }
+            )
+
+    crosswalk = pd.DataFrame(matched_rows)
+    crosswalk = crosswalk[crosswalk["score"] >= MIN_MATCH_SCORE].copy()
+
+    # If multiple UC records map to one CDE school, keep the top score and drop exact ties.
+    best_per_cds = crosswalk.groupby("cds")["score"].transform("max")
+    crosswalk = crosswalk[crosswalk["score"] == best_per_cds]
+    crosswalk = crosswalk[~crosswalk["cds"].duplicated(keep=False)].copy()
+    return crosswalk.reset_index(drop=True)
