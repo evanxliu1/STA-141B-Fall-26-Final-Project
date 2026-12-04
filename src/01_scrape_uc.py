@@ -64,3 +64,36 @@ def start_browser(headless=True):
     driver = webdriver.Chrome(options=options)
     driver.set_script_timeout(180)
     return driver
+
+
+def scrape_uc_years(start_year, end_year, headless=True):
+    """Pull UC admissions data for each fall term from start_year to end_year."""
+    driver = start_browser(headless=headless)
+    yearly_tables = []
+
+    try:
+        driver.get(UC_URL)
+        WebDriverWait(driver, 60).until(
+            EC.presence_of_element_located((By.TAG_NAME, "tableau-viz"))
+        )
+        # Give the Tableau embed a few seconds to finish initializing.
+        time.sleep(5)
+
+        for year in range(start_year, end_year + 1):
+            raw_json = driver.execute_async_script(FETCH_YEAR_JS, SHEET_NAME, year)
+            payload = json.loads(raw_json)
+            if "error" in payload:
+                raise RuntimeError(f"Failed on fall {year}: {payload['error']}")
+
+            df = pd.DataFrame(payload["rows"], columns=payload["columns"])
+            df = df.rename(columns=COLUMN_MAP)
+            df = df[list(COLUMN_MAP.values())].copy()
+            df.insert(0, "fall_term", year)
+            yearly_tables.append(df)
+
+            print(f"Pulled fall {year}: {len(df):,} rows")
+            time.sleep(1)
+    finally:
+        driver.quit()
+
+    return pd.concat(yearly_tables, ignore_index=True)
