@@ -176,3 +176,36 @@ def run_event_study(panel_df):
 
     pd.concat(results).to_csv(TABLES_DIR / "event_study.csv")
     return results
+
+
+def run_robustness(panel_df):
+    """Run a fake-2017 placebo test and a trend-adjusted DiD specification."""
+    term_index = panel_df.index.get_level_values("fall_term")
+
+    # Placebo check on pre-policy years only.
+    pre_only = panel_df[term_index < POLICY_YEAR].copy()
+    pre_terms = pre_only.index.get_level_values("fall_term")
+    pre_only["placebo_2017"] = (pre_terms >= 2017).astype(float) * pre_only["frpm10"]
+    placebo_fit = run_fe_ols(pre_only, "log_applicants", ["placebo_2017"])
+    print(
+        f"\nPlacebo test (fake 2017 policy): coef = {placebo_fit.params.iloc[0]:.4f}, "
+        f"p = {placebo_fit.pvalues.iloc[0]:.3f}"
+    )
+
+    # Allow a linear poverty-linked trend and test for a level break starting in 2021.
+    panel_df["trend_x_frpm10"] = (term_index - (POLICY_YEAR - 1)) * panel_df["frpm10"]
+    outcomes = ["log_applicants", "log_admits", "log_enrollees", "admit_rate"]
+    rows = {}
+    for outcome in outcomes:
+        fit = run_fe_ols(panel_df, outcome, ["post_x_frpm10", "trend_x_frpm10"])
+        rows[outcome] = {
+            "post_break_per_10pp": fit.params["post_x_frpm10"],
+            "se": fit.std_errors["post_x_frpm10"],
+            "p": fit.pvalues["post_x_frpm10"],
+            "pre_trend_per_year": fit.params["trend_x_frpm10"],
+        }
+
+    trend_table = pd.DataFrame(rows).T
+    trend_table.to_csv(TABLES_DIR / "did_trend_adjusted.csv")
+    print("\nTrend-adjusted DiD (level break after 2021 controlling for pre-trend):")
+    print(trend_table.round(4))
