@@ -200,7 +200,33 @@ def main():
     # Lowest 50 scores, for a quick look at weak matches.
     review = crosswalk.nsmallest(50, "score")
     review.to_csv(TABLES_DIR / "crosswalk_review.csv", index=False)
-    print(f"Saved database to {DB_PATH}")
+
+    # save overall match stats and counts by matching method
+    summary = {
+        "uc_schools": len(uc_schools),
+        "cde_high_schools": len(cde),
+        "matched_schools": len(crosswalk),
+        "share_of_uc_applicants_linked": round(linked_apps / total_apps, 4),
+    }
+    for method, count in crosswalk["method"].value_counts().items():
+        summary[f"method_{method}"] = count
+
+    match_summary = pd.DataFrame(summary.items(), columns=["metric", "value"])
+    match_summary.to_csv(TABLES_DIR / "match_summary.csv", index=False)
+
+    # rank unmatched UC schools by total applicants to prioritize manual review
+    apps_per_school = uc_admissions.groupby("uc_id")["applicants"].sum()
+    uc_ids = uc_schools["uc_id"].astype(int)
+    matched_ids = set(crosswalk["uc_id"].astype(int))
+    missing = ~uc_ids.isin(matched_ids)
+
+    unmatched = uc_schools[missing].copy()
+    unmatched["total_applicants_2013_2025"] = uc_ids[missing].map(apps_per_school)
+    unmatched = unmatched.sort_values("total_applicants_2013_2025", ascending=False)
+    unmatched.to_csv(TABLES_DIR / "unmatched_uc_schools.csv", index=False)
+
+    print(f"Unmatched UC schools: {len(unmatched):,}")
+    print(f"Database saved to {DB_PATH}")
 
 
 if __name__ == "__main__":

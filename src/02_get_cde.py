@@ -1,4 +1,4 @@
-"""Download and clean CDE Free or Reduced-Price Meal (FRPM) school poverty files."""
+"""Download and clean CDE Free or Reduced-Price Meal (FRPM) school low-income share files."""
 
 import argparse
 from pathlib import Path
@@ -99,7 +99,7 @@ def clean_frpm(xlsx_path):
 
 
 def main():
-    parser = argparse.ArgumentParser(description="Download and clean CDE FRPM school poverty data.")
+    parser = argparse.ArgumentParser(description="Download and clean CDE FRPM school low-income share data.")
     parser.add_argument("--years", nargs="+", default=["1920"], help="School year codes like 1920")
     args = parser.parse_args()
 
