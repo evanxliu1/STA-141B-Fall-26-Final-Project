@@ -21,13 +21,17 @@ FIGURES_DIR = PROJECT_DIR / "output" / "figures"
 START_YEAR = 2013
 END_YEAR = 2025
 POLICY_YEAR = 2021
+# first fall term of the later post-policy years. 
+# Fall 2021-22 application overlapped covid disruption
+# 2023 on is still test-free but after that disruption
+LATE_POST_YEAR = 2023
 
-QUARTILE_LABELS = ["Q1 (least poor)", "Q2", "Q3", "Q4 (poorest)"]
+QUARTILE_LABELS = ["Q1 (lowest low-income share)", "Q2", "Q3", "Q4 (highest low-income share)"]
 QUARTILE_COLORS = {
-    "Q1 (least poor)": "#2b6cb0",
+    "Q1 (lowest low-income share)": "#2b6cb0",
     "Q2": "#63a4d8",
     "Q3": "#e8a33d",
-    "Q4 (poorest)": "#c0392b",
+    "Q4 (highest low-income share)": "#c0392b",
 }
 
 
@@ -52,13 +56,24 @@ def load_panel():
     )
     df = df[df["cds"].isin(valid_schools)].copy()
 
-    # post is 1 from fall 2021 on. frpm10 is poverty in 10-point steps.
+    # post is 1 from fall 2021 on. frpm10 is the low-income share in 10 point steps
     df["post"] = (df["fall_term"] >= POLICY_YEAR).astype(int)
     df["frpm10"] = df["frpm_pct"] * 10.0
 
-    # Four poverty groups with about the same number of schools.
-    school_poverty = df.groupby("cds")["frpm_pct"].transform("first")
-    df["quartile"] = pd.qcut(school_poverty, 4, labels=QUARTILE_LABELS)
+    # assign quartiles at the school level so each group has an equal number of schools
+    school_frpm = df.groupby("cds")["frpm_pct"].first()
+    quartiles = pd.qcut(school_frpm, 4, labels=QUARTILE_LABELS)
+    df["quartile"] = pd.Categorical(
+        df["cds"].map(quartiles), categories=QUARTILE_LABELS, ordered=True
+    )
+
+    # build interaction terms once here for the DiD and trend models
+    is_early = (df["fall_term"] >= POLICY_YEAR) & (df["fall_term"] < LATE_POST_YEAR)
+    is_late = df["fall_term"] >= LATE_POST_YEAR
+    df["post_x_frpm10"] = df["post"] * df["frpm10"]
+    df["early_x_frpm10"] = is_early.astype(int) * df["frpm10"]
+    df["late_x_frpm10"] = is_late.astype(int) * df["frpm10"]
+    df["trend_x_frpm10"] = (df["fall_term"] - (POLICY_YEAR - 1)) * df["frpm10"]
 
     for col in ("applicants", "admits", "enrollees"):
         df[f"log_{col}"] = np.log(df[col].clip(lower=1))
@@ -67,12 +82,21 @@ def load_panel():
     return df.reset_index(drop=True)
 
 
+# weight admit_rate by applicant count so small schools don't add noise
+WEIGHTS_BY_OUTCOME = {"admit_rate": "applicants"}
+
+
 def run_fe_ols(panel_df, outcome, regressors):
-    """Fit two-way fixed effects OLS (school and year) with school-clustered SEs."""
+    """Fit two-way fixed effects OLS (school and year) with school-clustered SEs.
+
+    Outcomes listed in WEIGHTS_BY_OUTCOME are weighted by the named column.
+    """
     subset = panel_df.dropna(subset=[outcome])
+    weight_col = WEIGHTS_BY_OUTCOME.get(outcome)
     model = PanelOLS(
         subset[outcome],
         subset[regressors],
+        weights=subset[weight_col] if weight_col else None,
         entity_effects=True,
         time_effects=True,
     )
@@ -80,7 +104,7 @@ def run_fe_ols(panel_df, outcome, regressors):
 
 
 def run_descriptives(df):
-    """Compute indexed trends and applicant shares by school poverty quartile."""
+    """Compute indexed trends and applicant shares by low-income share quartile."""
     metrics = ["applicants", "admits", "enrollees"]
     totals = (
         df.groupby(["fall_term", "quartile"], observed=True)[metrics]
@@ -110,22 +134,20 @@ def run_descriptives(df):
 
     print("\nApplicants indexed to 2017-2020 average = 100:")
     print(index_table)
-    print("\nShare of all UC applicants by poverty quartile (%):")
+    print("\nShare of all UC applicants by low-income share quartile (%):")
     print(share_table)
     return totals
 
 
 def run_did(panel_df):
     """Estimate continuous and quartile difference-in-differences models."""
-    # Change after 2021 for each extra 10 points of school poverty.
-    panel_df["post_x_frpm10"] = panel_df["post"] * panel_df["frpm10"]
-
+    # Change after 2021 for each extra 10 points of low-income share (post_x_frpm10, built in load_panel).
     outcomes = ["log_applicants", "log_admits", "log_enrollees", "admit_rate"]
     results = {}
     for outcome in outcomes:
         fit = run_fe_ols(panel_df, outcome, ["post_x_frpm10"])
         results[outcome] = {
-            "coef_per_10pp_poverty": fit.params.iloc[0],
+            "coef_per_10pp_low_income_share": fit.params.iloc[0],
             "se": fit.std_errors.iloc[0],
             "p": fit.pvalues.iloc[0],
             "n": int(fit.nobs),
@@ -133,7 +155,7 @@ def run_did(panel_df):
 
     did_table = pd.DataFrame(results).T
     did_table.to_csv(TABLES_DIR / "did_results.csv")
-    print("\nDiD estimate (change after 2021 per +10 pp school poverty):")
+    print("\nDiD estimate (change after 2021 per +10 pp low-income share):")
     print(did_table.round(4))
 
     # Q2, Q3, and Q4 after 2021, compared with Q1.
@@ -153,7 +175,7 @@ def run_did(panel_df):
 
 
 def run_event_study(panel_df):
-    """Estimate year-by-year poverty interactions using 2020 as the reference year."""
+    """Estimate year-by-year low-income share interactions using 2020 as the reference year."""
     # Leave out 2020 so every other year is compared with it.
     ref_year = POLICY_YEAR - 1
     event_years = [yr for yr in range(START_YEAR, END_YEAR + 1) if yr != ref_year]
@@ -167,6 +189,7 @@ def run_event_study(panel_df):
 
     pre_formula = ", ".join(f"y{yr} = 0" for yr in event_years if yr < ref_year)
     results = {}
+    pretrend_p = {}
 
     for outcome in ("log_applicants", "log_admits", "log_enrollees"):
         fit = run_fe_ols(panel_df, outcome, year_cols)
@@ -182,9 +205,10 @@ def run_event_study(panel_df):
         )
         pre_test = fit.wald_test(formula=pre_formula)
         print(f"\nEvent study {outcome}: joint pre-trend p = {pre_test.pval:.3f}")
+        pretrend_p[outcome] = pre_test.pval
 
     pd.concat(results).to_csv(TABLES_DIR / "event_study.csv")
-    return results
+    return results, pretrend_p
 
 # AI helped me understand and write the placebo test
 def run_robustness(panel_df):
@@ -201,8 +225,8 @@ def run_robustness(panel_df):
         f"p = {placebo_fit.pvalues.iloc[0]:.3f}"
     )
 
-    # Allow a linear poverty-linked trend and test for a level break starting in 2021.
-    panel_df["trend_x_frpm10"] = (term_index - (POLICY_YEAR - 1)) * panel_df["frpm10"]
+    # Allow a linear low-income-share-linked trend and test for a level break starting in 2021
+    # (trend_x_frpm10 and post_x_frpm10 are built in load_panel).
     outcomes = ["log_applicants", "log_admits", "log_enrollees", "admit_rate"]
     rows = {}
     for outcome in outcomes:
@@ -218,6 +242,62 @@ def run_robustness(panel_df):
     trend_table.to_csv(TABLES_DIR / "did_trend_adjusted.csv")
     print("\nTrend-adjusted DiD (level break after 2021 controlling for pre-trend):")
     print(trend_table.round(4))
+
+    return {"coef": placebo_fit.params.iloc[0], "p": placebo_fit.pvalues.iloc[0]}
+
+
+def run_early_late(panel_df):
+    """Split post-policy effect into early (2021-22) and late (2023+) years."""
+    outcomes = ["log_applicants", "log_admits", "log_enrollees", "admit_rate"]
+    specs = [
+        ("plain", ["early_x_frpm10", "late_x_frpm10"]),
+        ("trend_adjusted", ["early_x_frpm10", "late_x_frpm10", "trend_x_frpm10"]),
+    ]
+
+    rows = []
+    for spec_name, regressors in specs:
+        for outcome in outcomes:
+            fit = run_fe_ols(panel_df, outcome, regressors)
+            wald = fit.wald_test(formula="early_x_frpm10 = late_x_frpm10")
+            rows.append({
+                "spec": spec_name,
+                "outcome": outcome,
+                "early_coef_per_10pp": fit.params["early_x_frpm10"],
+                "early_se": fit.std_errors["early_x_frpm10"],
+                "early_p": fit.pvalues["early_x_frpm10"],
+                "late_coef_per_10pp": fit.params["late_x_frpm10"],
+                "late_se": fit.std_errors["late_x_frpm10"],
+                "late_p": fit.pvalues["late_x_frpm10"],
+                "p_early_equals_late": wald.pval,
+            })
+
+    table = pd.DataFrame(rows).set_index(["spec", "outcome"])
+    table.to_csv(TABLES_DIR / "did_early_late.csv")
+    print(f"\nEarly (2021-22) vs late ({LATE_POST_YEAR}+) DiD:")
+    print(table.round(4))
+
+
+def save_diagnostics(pretrend_p, placebo):
+    """Save pre-trend and placebo test results to one table."""
+    rows = []
+    for outcome, p in pretrend_p.items():
+        rows.append({
+            "check": f"event study joint pre-trend test ({outcome})",
+            "estimate": np.nan,
+            "p": p,
+        })
+    rows.append({
+        "check": "placebo: fake 2017 policy (log_applicants)",
+        "estimate": placebo["coef"],
+        "p": placebo["p"],
+    })
+
+    table = pd.DataFrame(rows)
+    table["passes_at_5pct"] = table["p"] >= 0.05
+    table.to_csv(TABLES_DIR / "diagnostics.csv", index=False)
+    print("\nDiagnostics:")
+    print(table.round(4))
+
 
 # full pipline
 def run_pipeline(df):
@@ -239,13 +319,13 @@ def run_pipeline(df):
     summary["yield_%"] = (100.0 * summary["enrollees"] / summary["admits"]).round(1)
 
     summary.to_csv(TABLES_DIR / "pipeline_by_quartile.csv")
-    print("\nAdmissions pipeline by poverty quartile (annual averages):")
+    print("\nAdmissions pipeline by low-income share quartile (annual averages):")
     print(summary)
 
 
 def make_figures(df, totals, event_results):
     """Generate Figures."""
-    # Figure 1: Indexed applicants, admits, and enrollees by poverty quartile.
+    # Figure 1: Indexed applicants, admits, and enrollees by low-income share quartile.
     fig, axes = plt.subplots(1, 3, figsize=(15, 4.5), sharey=True)
     for ax, metric in zip(axes, ("applicants", "admits", "enrollees")):
         for label, group in totals.groupby("quartile", observed=True):
@@ -263,9 +343,9 @@ def make_figures(df, totals, event_results):
         ax.set_xlabel("Fall entering term")
 
     axes[0].set_ylabel("Index (2017-20 average = 100)")
-    axes[0].legend(title="School poverty quartile", fontsize=8)
+    axes[0].legend(title="Low-income share quartile", fontsize=8)
     fig.suptitle(
-        "UC applicants, admits, and enrollees from CA public high schools by poverty\n"
+        "UC applicants, admits, and enrollees from CA public high schools by low-income share\n"
         "(dashed line: SAT/ACT no longer considered starting fall 2021)"
     )
     fig.tight_layout()
@@ -297,14 +377,14 @@ def make_figures(df, totals, event_results):
     ax.axhline(0, color="gray", linewidth=0.8)
     ax.axvline(POLICY_YEAR - 0.5, color="black", linestyle="--", linewidth=1)
     ax.set_xlabel(f"Fall entering term ({POLICY_YEAR - 1} = reference)")
-    ax.set_ylabel("% difference per +10 pp school poverty")
-    ax.set_title("Event study: relative change for higher-poverty schools after 2021")
+    ax.set_ylabel("% difference per +10 pp low-income share")
+    ax.set_title("Event study: relative change for schools with a higher low-income share after 2021")
     ax.legend()
     fig.tight_layout()
     fig.savefig(FIGURES_DIR / "fig2_event_study.png", dpi=150)
     plt.close(fig)
 
-    # Figure 3: School-level scatter of poverty rate vs percent change in applicants.
+    # Figure 3: School-level scatter of low-income share vs percent change in applicants.
     pre_apps = (
         df[df["fall_term"].between(2017, POLICY_YEAR - 1)]
         .groupby("cds")["applicants"]
@@ -329,9 +409,9 @@ def make_figures(df, totals, event_results):
     )
     ax.plot(x_grid, slope * x_grid + intercept, color="#c0392b", linewidth=2)
     ax.axhline(0, color="gray", linewidth=0.6)
-    ax.set_xlabel("School poverty: % eligible for free/reduced-price meals (2019-20)")
+    ax.set_xlabel("Low-income share: % eligible for free/reduced-price meals (2019-20)")
     ax.set_ylabel("% change in UC applicants\n(2021-25 avg vs 2017-20 avg)")
-    ax.set_title(f"Change in UC applicants by school poverty ({len(school_chg)} schools)")
+    ax.set_title(f"Change in UC applicants by low-income share ({len(school_chg)} schools)")
     fig.tight_layout()
     fig.savefig(FIGURES_DIR / "fig3_scatter.png", dpi=150)
     plt.close(fig)
@@ -349,8 +429,10 @@ def main():
     panel_df = df.set_index(["cds", "fall_term"])
 
     run_did(panel_df)
-    event_results = run_event_study(panel_df)
-    run_robustness(panel_df)
+    event_results, pretrend_p = run_event_study(panel_df)
+    placebo = run_robustness(panel_df)
+    run_early_late(panel_df)
+    save_diagnostics(pretrend_p, placebo)
     run_pipeline(df)
     make_figures(df, totals, event_results)
 
