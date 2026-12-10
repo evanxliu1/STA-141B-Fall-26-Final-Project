@@ -71,4 +71,3 @@ Yield fell from 48% to 40% in the poorest quartile and from 53% to 49% in the le
 
 - The 2021 class is affected by both the test-free policy and COVID-19, so the gaps can't be attributed to the policy alone.
 - School poverty is measured once (2019-2020 FRPM) and applied to all years.
-- The sample covers only California public high schools that applied to UCs, so private schools and out-of-state applicants are not captured.
