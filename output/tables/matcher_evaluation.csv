@@ -1,0 +1,3 @@
+matcher,matched,est_precision,est_correct_matches,est_real_matches_missed_by_both,labeled_pairs
+fuzzy,1128,1.0,1128.0,32.3,61
+tfidf,1260,1.0,1260.0,32.3,61

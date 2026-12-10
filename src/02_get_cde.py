@@ -11,6 +11,19 @@ RAW_DIR = PROJECT_DIR / "data" / "raw"
 CLEAN_DIR = PROJECT_DIR / "data" / "clean"
 
 CDE_URL_TEMPLATE = "https://www.cde.ca.gov/ds/ad/documents/frpm{}.xlsx"
+DIRECTORY_URL = "https://www.cde.ca.gov/schooldirectory/report?rid=dl1&tp=txt"
+
+# Directory columns kept, renamed to simple names.
+DIRECTORY_COLUMNS = {
+    "CDSCode": "cds",
+    "StatusType": "status",
+    "City": "city",
+    "Zip": "zip",
+    "Latitude": "latitude",
+    "Longitude": "longitude",
+    "Virtual": "virtual",  # F = exclusively virtual, V = primarily virtual
+    "Magnet": "magnet",
+}
 
 # Match CDE spreadsheet headers by prefix since labels vary slightly across years.
 HEADER_PREFIXES = {
@@ -98,6 +111,39 @@ def clean_frpm(xlsx_path):
     return df.reset_index(drop=True)
 
 
+def download_directory():
+    """Fetch the CDE public schools directory file."""
+    out_path = RAW_DIR / "pubschls.txt"
+    if out_path.exists():
+        print(f"Found local copy: {out_path.name}")
+        return out_path
+
+    headers = {"User-Agent": "Mozilla/5.0 (STA 141B project)"}
+    resp = requests.get(DIRECTORY_URL, headers=headers, timeout=120)
+
+    # check for header text in case CDE returns an HTML block page instead of the TSV
+    if resp.status_code != 200 or not resp.content.startswith(b"CDSCode"):
+        raise SystemExit(
+            f"Failed to download {DIRECTORY_URL} (HTTP {resp.status_code}). "
+            f"Download it manually and save to {out_path}."
+        )
+
+    out_path.write_bytes(resp.content)
+    print(f"Downloaded {out_path.name}")
+    return out_path
+
+
+def clean_directory(txt_path):
+    """Read the CDE directory TSV and keep location and school-flag columns."""
+    df = pd.read_csv(
+        txt_path, sep="\t", dtype=str, na_values=["No Data"], keep_default_na=False
+    )
+    df = df.rename(columns=DIRECTORY_COLUMNS)[list(DIRECTORY_COLUMNS.values())]
+    df["latitude"] = pd.to_numeric(df["latitude"], errors="coerce")
+    df["longitude"] = pd.to_numeric(df["longitude"], errors="coerce")
+    return df.drop_duplicates(subset="cds").reset_index(drop=True)
+
+
 def main():
     parser = argparse.ArgumentParser(description="Download and clean CDE FRPM school low-income share data.")
     parser.add_argument("--years", nargs="+", default=["1920"], help="School year codes like 1920")
@@ -112,6 +158,11 @@ def main():
         out_csv = CLEAN_DIR / f"frpm{year_code}.csv"
         cleaned.to_csv(out_csv, index=False)
         print(f"Saved {len(cleaned):,} grade-12 schools to {out_csv}")
+
+    # school directory: city, latitude/longitude, and virtual/magnet flags for every school
+    directory = clean_directory(download_directory())
+    directory.to_csv(CLEAN_DIR / "cde_directory.csv", index=False)
+    print(f"Saved {len(directory):,} schools to {CLEAN_DIR / 'cde_directory.csv'}")
 
 
 if __name__ == "__main__":

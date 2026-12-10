@@ -1,5 +1,5 @@
 check,estimate,p,passes_at_5pct
-event study joint pre-trend test (log_applicants),,0.004285194850078147,False
-event study joint pre-trend test (log_admits),,2.9304277584716013e-08,False
-event study joint pre-trend test (log_enrollees),,4.486615406199265e-07,False
-placebo: fake 2017 policy (log_applicants),0.010784121784711258,0.0003275151180169149,False
+event study joint pre-trend test (log_applicants),,0.0024385594112927237,False
+event study joint pre-trend test (log_admits),,1.299599070257763e-10,False
+event study joint pre-trend test (log_enrollees),,1.7346649727804137e-08,False
+placebo: fake 2017 policy (log_applicants),0.01195057469306518,0.0001069705513819349,False

@@ -6,3 +6,6 @@ requests>=2.31
 selenium>=4.15
 rapidfuzz>=3.5
 linearmodels>=6.0
+scikit-learn>=1.4
+scipy>=1.11
+folium>=0.15
