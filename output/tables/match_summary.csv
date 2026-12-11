@@ -1,7 +1,7 @@
 metric,value
 uc_schools,1584.0
-cde_high_schools,1235.0
-matched_schools,1031.0
-share_of_uc_applicants_linked,0.8691
-method_token_sort,1025.0
-method_prefix,6.0
+cde_high_schools,1481.0
+matched_schools,1260.0
+share_of_uc_applicants_linked,0.9487
+method_tfidf_city,1238.0
+method_tfidf_other_city,22.0

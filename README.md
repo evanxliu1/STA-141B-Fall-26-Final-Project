@@ -66,7 +66,7 @@ The ML placebo (2019–20, before the policy) is −0.5%, so part of the ML gap 
 <<<<<<< Updated upstream
 │   ├── 01_scrape_uc.py    # Scrape UC admissions by high school via Selenium + Tableau JS API
 │   ├── 02_get_cde.py      # Download and clean 2019-20 CDE school poverty (FRPM) data
-│   ├── 03_build_db.py     # Fuzzy-match UC schools to CDE codes and build SQLite database
+│   ├── 03_build_db.py     # Match UC schools to CDE codes (TF-IDF) and build SQLite database
 │   └── 04_analyze.py      # Run DiD, event study, placebo, pipeline summaries, and plots
 =======
 │   ├── 01_scrape_uc.py            # Scrape UC admissions by high school via Selenium + Tableau JS API
