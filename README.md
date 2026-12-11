@@ -51,11 +51,11 @@ The ML placebo (2019–20, before the policy) is −0.5%, so part of the ML gap 
 
 ![Method comparison](output/figures/fig4_method_comparison.png)
 
-**Maps of ML school effects, 2021–22** (red = fewer applicants than predicted, blue = more). The interactive version with county averages and both periods is `output/school_effects_map.html`; download it and open it in a browser.
+**Maps of ML school effects, 2021–22** (red = fewer applicants than predicted, blue = more). **[Open the interactive map](https://raw.githack.com/evanxliu1/STA-141B-Fall-26-Final-Project/main/output/school_effects_map.html)** to switch between 2021–22 and 2023–25, show county averages, and hover over a school for its details (click "Open the page" on the notice screen first). The same file is `output/school_effects_map.html` if you'd rather open it locally.
 
 | California | Los Angeles area |
 |---|---|
-| ![Statewide map](output/figures/fig8_map_california.png) | ![Los Angeles map](output/figures/fig9_map_los_angeles.png) |
+| [![Statewide map](output/figures/fig8_map_california.png)](https://raw.githack.com/evanxliu1/STA-141B-Fall-26-Final-Project/main/output/school_effects_map.html) | [![Los Angeles map](output/figures/fig9_map_los_angeles.png)](https://raw.githack.com/evanxliu1/STA-141B-Fall-26-Final-Project/main/output/school_effects_map.html) |
 
 ## Project Structure
 
